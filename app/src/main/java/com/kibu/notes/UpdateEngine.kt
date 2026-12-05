@@ -140,7 +140,7 @@ object UpdateEngine {
             }
 
             val htmlBody = expandedConn.inputStream.use { it.bufferedReader().readText() }
-            val apkHrefMatch = Regex("""href="([^"]+\.apk)"""", RegexOption.IGNORE_CASE).find(htmlBody)
+            val apkHrefMatch = Regex("""href="([^"]+\.apk)""", RegexOption.IGNORE_CASE).find(htmlBody)
             val rawHref = apkHrefMatch?.groupValues?.get(1)
 
             if (rawHref.isNullOrEmpty()) {
@@ -165,6 +165,18 @@ object UpdateEngine {
 
     fun checkForUpdates(context: Context, quiet: Boolean = true) {
         if (context is Activity && (context.isFinishing || context.isDestroyed)) return
+
+        // The 6-hour throttle existed as a constant but was never read, so every
+        // quiet call hit the GitHub API — twice on a cold start alone (onCreate
+        // plus the end of My Units loading), and again on every course reload.
+        // Quiet checks now stop here while the last check is recent enough;
+        // manual checks from the toolbar button bypass the throttle on purpose.
+        // The timestamp is written before the fetch so a failed check also
+        // backs off rather than retrying on every screen.
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastCheckMs = prefs.getLong(KEY_LAST_CHECK_TIME, 0L)
+        if (quiet && System.currentTimeMillis() - lastCheckMs < THROTTLE_INTERVAL_MS) return
+        prefs.edit { putLong(KEY_LAST_CHECK_TIME, System.currentTimeMillis()) }
 
         CoroutineScope(Dispatchers.Main).launch {
             if (!quiet) {
