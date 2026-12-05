@@ -76,7 +76,7 @@
     <string name="entry_locked_unsupported">This file is locked in a way Kibu Notes can\'t unlock</string>
     <string name="entry_unsupported">Packed in a format Kibu Notes can\'t unpack</string>
     <string name="entry_unsupported_open">This file is packed in a way Kibu Notes can\'t read</string>
-    <!-- Asking for a file's password, in the words the PDF viewer asks for a PDF's -->ea
+    <!-- Asking for a file's password, in the words the PDF viewer asks for a PDF's -->
     <string name="password_title">This file is password protected</string>
 
     <string name="password_message">Enter its password to open it.</string>
@@ -183,7 +183,6 @@
     <string name="category_shared">Shared</string>
     <string name="about_close">Close</string>
     <string name="no_browser">No app can open links</string>
-    <string name="toggle_theme">Toggle theme</string>
     <string name="switch_to_light_mode">Switch to light mode</string>
     <string name="switch_to_dark_mode">Switch to dark mode</string>
     <!-- Becomes the viewer's title, so it reads as the document it is -->
@@ -248,7 +247,12 @@
     <string name="allow_install_permission_message">To install updates, please allow Kibu Notes to install unknown apps in your phone\'s settings.</string>
     <string name="open_settings">Open Settings</string>
 
-    <!-- Bottom Navigation -->
-    <string name="nav_study">Study</string>
-    <string name="nav_trends">Trends</string>
+
+    <!-- Navigation drawer: the one global navigation surface. -->
+    <string name="open_nav_drawer">Open navigation drawer</string>
+    <string name="drawer_search">Search</string>
+    <string name="drawer_section_study">Study</string>
+    <string name="drawer_section_files_sharing">Files &amp; sharing</string>
+    <string name="drawer_section_app">App</string>
+    <string name="drawer_footer">Kibu Notes %1$s · Kibabii University</string>
 </resources>

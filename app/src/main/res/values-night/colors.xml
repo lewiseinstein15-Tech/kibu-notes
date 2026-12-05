@@ -36,4 +36,6 @@
     <color name="gander_inverse_surface">#E2E2E8</color>
     <color name="gander_inverse_on_surface">#111318</color>
     <color name="gander_inverse_primary">#003366</color>
+    <color name="gander_green">#7CDBA9</color>
+    <color name="gander_green_container">#1E3226</color>
 </resources>
