@@ -378,6 +378,7 @@ class MainActivity : AppCompatActivity() {
 
 
 
+
     /**
      * Keeps the reader where they were browsing across a configuration change.
      *
@@ -1097,21 +1098,28 @@ class MainActivity : AppCompatActivity() {
                 container.addView(loadingView)
             }
 
-            // Silent background sync / fresh fetch
+            // Silent background sync / fresh fetch. The unit ids of the selected
+            // year and semester are known before the resources fetch, so only
+            // those units' resources are asked for, not the whole table.
             val freshResult = runCatching {
                 withContext(Dispatchers.IO) {
                     val programmes = supabaseRepository.getProgrammes(this@MainActivity)
                     val prog = findProgramme(programmes, selectedCourseName) ?: return@withContext null
 
-                    val pusDeferred = async { supabaseRepository.getProgrammeUnits(prog.id, this@MainActivity) }
+                    val programmeUnits = supabaseRepository.getProgrammeUnits(prog.id, this@MainActivity)
+                    val semesterUnitIds = programmeUnits
+                        .filter { it.academicYear == selectedYear && it.semester == selectedSemester }
+                        .map { it.unitId }
+
                     val unitsDeferred = async { supabaseRepository.getUnits(this@MainActivity) }
-                    val resDeferred = async { supabaseRepository.getAllResources(this@MainActivity) }
+                    val resDeferred = async {
+                        supabaseRepository.getResourcesForUnits(semesterUnitIds, this@MainActivity)
+                    }
 
-                    val programmeUnits = pusDeferred.await()
                     val allUnits = unitsDeferred.await()
-                    val allResources = resDeferred.await()
+                    val semesterResources = resDeferred.await()
 
-                    val itemsGrouped = buildUnitData(prog, programmeUnits, allUnits, allResources, selectedYear, selectedSemester)
+                    val itemsGrouped = buildUnitData(prog, programmeUnits, allUnits, semesterResources, selectedYear, selectedSemester)
                     Pair(prog, itemsGrouped)
                 }
             }.getOrNull()
