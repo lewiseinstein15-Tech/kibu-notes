@@ -28,7 +28,6 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -71,8 +70,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.tabs.TabLayout
-import com.google.android.material.tabs.TabLayoutMediator
 import com.kibu.notes.data.LocalCache
 import java.io.File
 import java.net.URL
@@ -81,6 +78,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 import com.kibu.notes.ui.BottomNavigationView
+import com.kibu.notes.ui.DrawerView
 
 class MainActivity : AppCompatActivity() {
 
@@ -103,7 +101,6 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var myUnitsView: View
     private lateinit var myUnitsContainer: LinearLayout
     private lateinit var bottomNav: BottomNavigationView
-    private lateinit var tabLayout: TabLayout
     lateinit var viewPager: ViewPager2
     internal val recentsAdapter = RowAdapter()
     internal val foldersAdapter = RowAdapter()
@@ -112,9 +109,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selectedProgramCard: View
     private lateinit var selectedProgramText: TextView
     private lateinit var selectedPeriodText: TextView
-    private lateinit var topBarStartContainer: View
-    private lateinit var themeToggleBtn: ImageButton
-    private lateinit var checkUpdateBtn: ImageButton
+    private lateinit var drawerLayout: DrawerLayout
+    internal lateinit var drawer: DrawerView
 
     @VisibleForTesting
     internal var supabaseRepository: SupabaseRepository = SupabaseRepository()
@@ -209,46 +205,56 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        drawerLayout = findViewById(R.id.root)
+        drawer = findViewById(R.id.drawerView)
+
         toolbar = findViewById(R.id.toolbar)
         lockup = findViewById(R.id.lockup)
-        topBarStartContainer = findViewById(R.id.topBarStartContainer)
-        themeToggleBtn = findViewById(R.id.themeToggleBtn)
-        checkUpdateBtn = findViewById(R.id.checkUpdateBtn)
-        updateThemeToggleIcon()
-        themeToggleBtn.setOnClickListener {
-            val isDark = Settings.isAppDarkTheme(this)
-            val newDark = !isDark
-            Settings.setAppDarkTheme(this, newDark)
-            Settings.applyAppTheme(this)
-            updateThemeToggleIcon()
-        }
-        checkUpdateBtn.setOnClickListener {
-            UpdateEngine.checkForUpdates(this, quiet = false)
-        }
-        toolbar.setNavigationOnClickListener { backCallback.handleOnBackPressed() }
-        // render() rewrites the title and navigation icon on every resume and on
-        // every folder change, but never touches the menu, so inflating once here
-        // survives all of it.
-        toolbar.inflateMenu(R.menu.main_menu)
-        // Set once, like the inflate: the installer cannot change while this process
-        // lives, because any reinstall or update kills the process first.
-        toolbar.menu.findItem(R.id.action_rate).isVisible = installedFromPlay()
-        toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_search -> {
-                    startActivity(Intent(this, SearchActivity::class.java))
-                    true
-                }
-                R.id.action_rate -> { openPlayListing(); true }
-                R.id.action_share_app -> { shareKibuNotes(); true }
-                R.id.action_select_course -> {
-                    showCourseSelectorIfNeeded()
-                    true
-                }
-                R.id.action_about -> { showAbout(); true }
-                else -> false
+        // The hamburger opens the drawer at the root; inside a folder the same slot
+        // becomes the back arrow, and the drawer stays one edge-swipe away.
+        toolbar.setNavigationOnClickListener {
+            when {
+                drawerLayout.isDrawerOpen(GravityCompat.START) ->
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                stack.isNotEmpty() -> backCallback.handleOnBackPressed()
+                else -> drawerLayout.openDrawer(GravityCompat.START)
             }
         }
+        // render() rewrites the title and navigation icon on every resume and on
+        // every folder change, but never touches the menu, so inflating once here
+        // survives all of it. Only Search stays in the app bar; everything else the
+        // old overflow menu did moved into the drawer.
+        toolbar.inflateMenu(R.menu.main_menu)
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_search) {
+                startActivity(Intent(this, SearchActivity::class.java))
+                true
+            } else {
+                false
+            }
+        }
+
+        // Set once, like the old menu item was: the installer cannot change while this
+        // process lives, because any reinstall or update kills the process first.
+        drawer.setRateVisible(installedFromPlay())
+        drawer.setNightMode(Settings.isAppDarkTheme(this))
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }
+            .getOrNull().orEmpty()
+        drawer.setVersionText(getString(R.string.drawer_footer, version))
+
+        // Back closes the drawer first, and only then leaves a folder. Added after
+        // backCallback so the dispatcher asks it first while it is enabled.
+        val drawerBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                drawerLayout.closeDrawer(GravityCompat.START)
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, backCallback)
+        onBackPressedDispatcher.addCallback(this, drawerBack)
+        drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) { drawerBack.isEnabled = true }
+            override fun onDrawerClosed(drawerView: View) { drawerBack.isEnabled = false }
+        })
 
         UpdateEngine.checkForUpdates(this, quiet = true)
         progress = findViewById(R.id.loadProgress)
@@ -273,7 +279,6 @@ class MainActivity : AppCompatActivity() {
         }
         list.adapter = adapter
 
-        tabLayout = findViewById(R.id.tabLayout)
         viewPager = findViewById(R.id.viewPager)
 
         myUnitsContainer = LinearLayout(this).apply {
@@ -331,33 +336,23 @@ class MainActivity : AppCompatActivity() {
 
         viewPager.adapter = HomePagerAdapter(listOf(myUnitsView, recentsList, foldersList))
         viewPager.offscreenPageLimit = 2
-        TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-            tab.text = when (position) {
-                0 -> getString(R.string.tab_my_units)
-                1 -> getString(R.string.tab_recent_files)
-                else -> getString(R.string.tab_folders)
-            }
-        }.attach()
 
         bottomNav = findViewById(R.id.bottomNav)
-        bottomNav.onStudySelected = {
-            viewPager.currentItem = 0
-        }
-        bottomNav.onFilesSelected = {
-            openDocument.launch(arrayOf("*/*"))
-        }
-        bottomNav.onTrendsSelected = {
-            viewPager.currentItem = 1
-        }
+        bottomNav.onUnitsSelected = { viewPager.currentItem = 0 }
+        bottomNav.onRecentFilesSelected = { viewPager.currentItem = 1 }
+        bottomNav.onFoldersSelected = { viewPager.currentItem = 2 }
+        bottomNav.setSelectedTab(BottomNavigationView.TAB_UNITS)
+
+        // The drawer's destinations select the same pages the bottom bar does.
+        drawer.onNavigate = { tab -> viewPager.currentItem = tab }
+        drawer.onAction = { action -> handleDrawerAction(action) }
+        drawer.setSelectedTab(BottomNavigationView.TAB_UNITS)
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)
-                if (position == 0) {
-                    bottomNav.setSelectedTab(BottomNavigationView.TAB_STUDY)
-                } else {
-                    bottomNav.setSelectedTab(BottomNavigationView.TAB_TRENDS)
-                }
+                bottomNav.setSelectedTab(position)
+                drawer.setSelectedTab(position)
             }
         })
 
@@ -371,7 +366,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         restoreStack(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this, backCallback)
     }
 
 
@@ -583,14 +577,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateThemeToggleIcon() {
-        val isDark = Settings.isAppDarkTheme(this)
-        themeToggleBtn.setImageResource(
-            if (isDark) R.drawable.ic_theme_light else R.drawable.ic_theme_dark
-        )
-        themeToggleBtn.contentDescription = getString(
-            if (isDark) R.string.switch_to_light_mode else R.string.switch_to_dark_mode
-        )
+    /**
+     * Everything the drawer offers that is not a destination: the old overflow menu
+     * (search, rate, share, about), the old bottom bar's centre button (open a file
+     * from the device) and the old top-bar buttons (check for updates, theme toggle),
+     * all in one place. Nothing the old UI could do is lost.
+     */
+    private fun handleDrawerAction(action: DrawerView.Action) {
+        when (action) {
+            DrawerView.Action.SEARCH -> startActivity(Intent(this, SearchActivity::class.java))
+            DrawerView.Action.OPEN_FILE -> openDocument.launch(arrayOf("*/*"))
+            DrawerView.Action.SHARE -> shareKibuNotes()
+            DrawerView.Action.RATE -> openPlayListing()
+            DrawerView.Action.CHECK_UPDATES -> UpdateEngine.checkForUpdates(this, quiet = false)
+            DrawerView.Action.NIGHT_MODE -> {
+                val newDark = !Settings.isAppDarkTheme(this)
+                Settings.setAppDarkTheme(this, newDark)
+                Settings.applyAppTheme(this)
+                drawer.setNightMode(newDark)
+            }
+            DrawerView.Action.ABOUT -> showAbout()
+        }
     }
 
     private fun render() {
@@ -599,20 +606,31 @@ class MainActivity : AppCompatActivity() {
 
         toolbar.title = here?.label.orEmpty()
         lockup.visibility = if (here == null) View.VISIBLE else View.GONE
-        topBarStartContainer.visibility = if (here == null) View.VISIBLE else View.GONE
         toolbar.navigationIcon =
-            if (here == null) null
+            if (here == null) AppCompatResources.getDrawable(this, R.drawable.ic_menu)
             else AppCompatResources.getDrawable(this, R.drawable.ic_back)
-        toolbar.navigationContentDescription = getString(R.string.back)
+        toolbar.navigationContentDescription = getString(
+            if (here == null) R.string.open_nav_drawer else R.string.back
+        )
 
         val selectedCourse = Settings.getSelectedCourse(this)
         val selectedYear = Settings.getSelectedYear(this)
         val selectedSemester = Settings.getSelectedSemester(this)
         val hasCourse = selectedCourse != null
 
+        // The drawer head always carries where the reader is scoped to, even when the
+        // course card on the screen itself is standing down inside a folder.
+        drawer.setCourseSubtitle(
+            listOfNotNull(
+                selectedCourse,
+                if (selectedYear != null && selectedSemester != null)
+                    getString(R.string.year_semester_header, selectedYear, selectedSemester)
+                else null
+            ).joinToString(" \u00b7 ").ifEmpty { null }
+        )
+
         if (here == null && !hasCourse) {
             selectedProgramCard.visibility = View.GONE
-            tabLayout.visibility = View.GONE
             viewPager.visibility = View.GONE
             list.visibility = View.GONE
             bottomNav.visibility = View.GONE
@@ -628,14 +646,12 @@ class MainActivity : AppCompatActivity() {
             } else {
                 selectedPeriodText.text = getString(R.string.tap_to_select_year)
             }
-            tabLayout.visibility = View.VISIBLE
             viewPager.visibility = View.VISIBLE
             list.visibility = View.GONE
             bottomNav.visibility = View.VISIBLE
             loadMyUnits()
         } else {
             selectedProgramCard.visibility = View.GONE
-            tabLayout.visibility = View.GONE
             viewPager.visibility = View.GONE
             list.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
