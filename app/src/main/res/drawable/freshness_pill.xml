@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The freshness chip beside the My Units heading: a green pill, the university's
+     "this is fresh" signal, held in the night palette too. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="999dp" />
+    <solid android:color="@color/gander_green_container" />
+</shape>

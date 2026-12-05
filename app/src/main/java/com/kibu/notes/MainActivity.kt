@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selectedPeriodText: TextView
     private lateinit var drawerLayout: DrawerLayout
     internal lateinit var drawer: DrawerView
+    private lateinit var freshnessPill: LinearLayout
+    private lateinit var freshnessView: TextView
 
     @VisibleForTesting
     internal var supabaseRepository: SupabaseRepository = SupabaseRepository()
@@ -334,7 +336,63 @@ class MainActivity : AppCompatActivity() {
             adapter = foldersAdapter
         }
 
-        viewPager.adapter = HomePagerAdapter(listOf(myUnitsView, recentsList, foldersList))
+        // The prototype grounds each pane with a heading, the way the tab row used to
+        // label them. My Units carries the freshness chip beside its heading.
+        val unitsHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(2), dp(16), dp(10))
+        }
+        unitsHeading.addView(TextView(this).apply {
+            text = getString(R.string.tab_my_units)
+            textSize = 17.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        freshnessPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.freshness_pill)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            visibility = View.GONE
+        }
+        freshnessPill.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(6) }
+            setBackgroundResource(R.drawable.freshness_dot)
+        })
+        freshnessView = TextView(this).apply {
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(resources.getColor(R.color.gander_green, theme))
+        }
+        freshnessPill.addView(freshnessView)
+        unitsHeading.addView(freshnessPill)
+
+        val unitsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        unitsPage.addView(unitsHeading)
+        unitsPage.addView(
+            myUnitsView,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val recentsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        recentsPage.addView(paneHeader(R.string.tab_recent_files))
+        recentsPage.addView(
+            recentsList,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val foldersPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        foldersPage.addView(paneHeader(R.string.tab_folders))
+        foldersPage.addView(
+            foldersList,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        viewPager.adapter = HomePagerAdapter(listOf(unitsPage, recentsPage, foldersPage))
         viewPager.offscreenPageLimit = 2
 
         bottomNav = findViewById(R.id.bottomNav)
@@ -898,6 +956,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** The quiet heading each pane carries, as the prototype draws its home-head. */
+    private fun paneHeader(titleRes: Int): TextView = TextView(this).apply {
+        text = getString(titleRes)
+        textSize = 17.5f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+        setPadding(dp(16), dp(2), dp(16), dp(10))
+    }
+
+    /**
+     * The freshness chip beside the My Units heading: when the units cache was last
+     * written, as "Updated x ago". The timestamp is the cache's own saved-at, written
+     * in the same commit as the data, so it can never describe an older write.
+     */
+    private fun showFreshness() {
+        val savedAt = LocalCache.savedAt(this, LocalCache.KEY_UNITS)
+        if (savedAt > 0) {
+            freshnessView.text = getString(
+                R.string.updated_prefix,
+                DateUtils.getRelativeTimeSpanString(savedAt)
+            )
+            freshnessPill.visibility = View.VISIBLE
+        } else {
+            freshnessPill.visibility = View.GONE
+        }
+    }
+
     private fun renderMyUnits(
         container: ViewGroup,
         prog: Programme,
@@ -934,10 +1021,11 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        setMargins(16, 8, 16, 16)
+                        setMargins(dp(14), dp(2), dp(14), dp(10))
                     }
                     cardElevation = 0f
-                    strokeWidth = (1 * resources.displayMetrics.density).toInt()
+                    radius = dp(14).toFloat()
+                    strokeWidth = dp(1)
                     setStrokeColor(ColorStateList.valueOf(
                         MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant)
                     ))
@@ -949,33 +1037,42 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val unitLayout = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(20, 20, 20, 20)
-                }
-
-                val titleRow = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(11), dp(12), dp(11))
                 }
 
-                val unitTitle = TextView(this@MainActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = if (unit.code.isNotEmpty()) "${unit.code} - ${unit.title}" else unit.title
+                if (unit.code.isNotEmpty()) {
+                    unitLayout.addView(TextView(this@MainActivity).apply {
+                        text = unit.code
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(android.graphics.Color.WHITE)
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        // The university navy of the prototype's code badges, dark in
+                        // both themes so its white label keeps its contrast at night.
+                        background = AppCompatResources.getDrawable(
+                            this@MainActivity, R.drawable.badge_bg
+                        )?.mutate()?.apply { setTint(ADD_COLOR) }
+                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(42))
+                    })
+                }
+
+                val body = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { marginStart = dp(12) }
+                }
+
+                body.addView(TextView(this@MainActivity).apply {
+                    text = unit.title
                     setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
-                }
-                titleRow.addView(unitTitle)
-
-                val arrowView = TextView(this@MainActivity).apply {
-                    text = "›"
-                    textSize = 24f
-                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-                    setPadding(12, 0, 0, 0)
-                }
-                titleRow.addView(arrowView)
-
-                unitLayout.addView(titleRow)
+                })
 
                 val countText = when (resList.size) {
                     0 -> getString(R.string.no_notes_for_unit)
@@ -983,13 +1080,37 @@ class MainActivity : AppCompatActivity() {
                     else -> getString(R.string.study_materials_count, resList.size)
                 }
 
-                val countView = TextView(this@MainActivity).apply {
-                    text = countText
-                    setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
-                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-                    setPadding(0, 6, 0, 0)
-                }
-                unitLayout.addView(countView)
+                body.addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                    addView(ImageView(this@MainActivity).apply {
+                        setImageResource(R.drawable.ic_file_lines)
+                        setColorFilter(
+                            MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
+                        )
+                        layoutParams = LinearLayout.LayoutParams(dp(13), dp(13))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = countText
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                        setPadding(dp(5), 0, 0, 0)
+                    })
+                })
+
+                unitLayout.addView(body)
+
+                unitLayout.addView(ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_chevron_right)
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                        .apply { marginStart = dp(8) }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
 
                 unitCard.addView(unitLayout)
                 container.addView(unitCard)
@@ -1001,6 +1122,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMyUnits(forceReload: Boolean = false) {
         val container = if (::myUnitsContainer.isInitialized) myUnitsContainer else (findViewById<ViewGroup>(R.id.myUnitsContainer) ?: return)
+        showFreshness()
         val selectedCourseName = Settings.getSelectedCourse(this)
 
         if (selectedCourseName.isNullOrEmpty()) {
