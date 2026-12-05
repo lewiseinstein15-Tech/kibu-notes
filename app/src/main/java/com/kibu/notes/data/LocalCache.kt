@@ -13,56 +13,80 @@ import kotlinx.serialization.json.Json
 
 object LocalCache {
     private const val PREFS = "supabase_local_cache"
+    private const val SAVED_AT_SUFFIX = "_saved_at"
+
+    /** Cache keys, named once so the writers and the freshness checks cannot drift apart. */
+    const val KEY_SCHOOLS = "schools"
+    const val KEY_PROGRAMMES = "programmes"
+    const val KEY_UNITS = "units"
+    const val KEY_RESOURCES = "resources"
+
+    fun programmeUnitsKey(programmeId: String) = "programme_units_$programmeId"
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
     fun saveSchools(context: Context, list: List<School>) {
-        save(context, "schools", list, School.serializer())
+        save(context, KEY_SCHOOLS, list, School.serializer())
     }
 
     fun loadSchools(context: Context): List<School>? {
-        return load(context, "schools", School.serializer())
+        return load(context, KEY_SCHOOLS, School.serializer())
     }
 
     fun saveProgrammes(context: Context, list: List<Programme>) {
-        save(context, "programmes", list, Programme.serializer())
+        save(context, KEY_PROGRAMMES, list, Programme.serializer())
     }
 
     fun loadProgrammes(context: Context): List<Programme>? {
-        return load(context, "programmes", Programme.serializer())
+        return load(context, KEY_PROGRAMMES, Programme.serializer())
     }
 
     fun saveUnits(context: Context, list: List<AcademicUnit>) {
-        save(context, "units", list, AcademicUnit.serializer())
+        save(context, KEY_UNITS, list, AcademicUnit.serializer())
     }
 
     fun loadUnits(context: Context): List<AcademicUnit>? {
-        return load(context, "units", AcademicUnit.serializer())
+        return load(context, KEY_UNITS, AcademicUnit.serializer())
     }
 
     fun saveProgrammeUnits(context: Context, programmeId: String, list: List<ProgrammeUnit>) {
-        save(context, "programme_units_$programmeId", list, ProgrammeUnit.serializer())
+        save(context, programmeUnitsKey(programmeId), list, ProgrammeUnit.serializer())
     }
 
     fun loadProgrammeUnits(context: Context, programmeId: String): List<ProgrammeUnit>? {
-        return load(context, "programme_units_$programmeId", ProgrammeUnit.serializer())
+        return load(context, programmeUnitsKey(programmeId), ProgrammeUnit.serializer())
     }
 
     fun saveResources(context: Context, list: List<Resource>) {
-        save(context, "resources", list, Resource.serializer())
+        save(context, KEY_RESOURCES, list, Resource.serializer())
     }
 
     fun loadResources(context: Context): List<Resource>? {
-        return load(context, "resources", Resource.serializer())
+        return load(context, KEY_RESOURCES, Resource.serializer())
     }
+
+    /**
+     * When [key] was last written, or 0 when it never was. The timestamp is
+     * written in the same commit as the data, so it can never describe an
+     * older write.
+     */
+    fun savedAt(context: Context, key: String): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(key + SAVED_AT_SUFFIX, 0L)
+
+    /** True when [key] was written less than [maxAgeMs] ago. */
+    fun isFresh(context: Context, key: String, maxAgeMs: Long): Boolean =
+        System.currentTimeMillis() - savedAt(context, key) < maxAgeMs
 
     private fun <T> save(context: Context, key: String, list: List<T>, serializer: KSerializer<T>) {
         runCatching {
             val str = json.encodeToString(ListSerializer(serializer), list)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
                 putString(key, str)
+                putLong(key + SAVED_AT_SUFFIX, System.currentTimeMillis())
             }
         }
     }

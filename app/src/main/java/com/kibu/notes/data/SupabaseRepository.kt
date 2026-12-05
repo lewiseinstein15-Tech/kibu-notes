@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -60,6 +61,11 @@ open class SupabaseRepository {
 
     open suspend fun getSchools(context: Context? = null): List<School> {
         val cached = context?.let { LocalCache.loadSchools(it) }
+        if (cached != null && context != null &&
+            LocalCache.isFresh(context, LocalCache.KEY_SCHOOLS, CACHE_TTL_MS)
+        ) {
+            return cached
+        }
         return try {
             val remote = client.from("schools").select().decodeList<School>()
             context?.let { LocalCache.saveSchools(it, remote) }
@@ -71,6 +77,11 @@ open class SupabaseRepository {
 
     open suspend fun getProgrammes(context: Context? = null): List<Programme> {
         val cached = context?.let { LocalCache.loadProgrammes(it) }
+        if (cached != null && context != null &&
+            LocalCache.isFresh(context, LocalCache.KEY_PROGRAMMES, CACHE_TTL_MS)
+        ) {
+            return cached
+        }
         return try {
             val remote = client.from("programmes").select().decodeList<Programme>()
             context?.let { LocalCache.saveProgrammes(it, remote) }
@@ -96,6 +107,11 @@ open class SupabaseRepository {
 
     open suspend fun getUnits(context: Context? = null): List<AcademicUnit> {
         val cached = context?.let { LocalCache.loadUnits(it) }
+        if (cached != null && context != null &&
+            LocalCache.isFresh(context, LocalCache.KEY_UNITS, CACHE_TTL_MS)
+        ) {
+            return cached
+        }
         return try {
             val remote = client.from("units").select().decodeList<AcademicUnit>()
             context?.let { LocalCache.saveUnits(it, remote) }
@@ -107,6 +123,11 @@ open class SupabaseRepository {
 
     open suspend fun getProgrammeUnits(programmeId: String, context: Context? = null): List<ProgrammeUnit> {
         val cached = context?.let { LocalCache.loadProgrammeUnits(it, programmeId) }
+        if (cached != null && context != null &&
+            LocalCache.isFresh(context, LocalCache.programmeUnitsKey(programmeId), CACHE_TTL_MS)
+        ) {
+            return cached
+        }
         return try {
             val remote = client.from("programme_units")
                 .select {
@@ -124,10 +145,19 @@ open class SupabaseRepository {
 
     /**
      * Uses the same shape as idx_resources_lookup (unit_id, visibility),
-     * so the query hits the index. Falls back to cached resources when offline.
+     * so the query hits the index. Serves the warm cache first, and falls
+     * back to the cached resources, filtered the same way, when offline.
      */
     open suspend fun getResourcesByUnit(unitId: String, context: Context? = null): List<Resource> {
         val cleanUnitId = unitId.trim()
+        if (context != null && LocalCache.isFresh(context, LocalCache.KEY_RESOURCES, CACHE_TTL_MS)) {
+            LocalCache.loadResources(context)?.let { cached ->
+                return cached.filter {
+                    it.unitId.trim().equals(cleanUnitId, ignoreCase = true) &&
+                            it.visibility == "public"
+                }
+            }
+        }
         val remote = runCatching {
             client.from("resources")
                 .select {
@@ -139,7 +169,10 @@ open class SupabaseRepository {
                 .decodeList<Resource>()
         }.getOrNull()
 
-        if (remote != null) return remote
+        if (remote != null) {
+            context?.let { mergeResourcesIntoCache(it, listOf(cleanUnitId), remote) }
+            return remote
+        }
 
         val cached = context?.let { LocalCache.loadResources(it) }.orEmpty()
         return cached.filter {
@@ -148,8 +181,70 @@ open class SupabaseRepository {
         }
     }
 
+    /**
+     * Only the resources of the given units, so the My Units screen can fetch a
+     * semester's worth of notes instead of the whole table. Same (unit_id,
+     * visibility) index shape as [getResourcesByUnit]; same cached fallback.
+     */
+    open suspend fun getResourcesForUnits(
+        unitIds: Collection<String>,
+        context: Context? = null
+    ): List<Resource> {
+        val cleanIds = unitIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanIds.isEmpty()) return emptyList()
+
+        if (context != null && LocalCache.isFresh(context, LocalCache.KEY_RESOURCES, CACHE_TTL_MS)) {
+            LocalCache.loadResources(context)?.let { cached ->
+                return filterPublicResourcesFor(cached, cleanIds)
+            }
+        }
+
+        val remote = runCatching {
+            client.from("resources")
+                .select {
+                    filter {
+                        isIn("unit_id", cleanIds)
+                        eq("visibility", "public")
+                    }
+                }
+                .decodeList<Resource>()
+        }.getOrNull()
+
+        if (remote != null) {
+            context?.let { mergeResourcesIntoCache(it, cleanIds, remote) }
+            return remote
+        }
+
+        return context?.let { LocalCache.loadResources(it) }
+            ?.let { filterPublicResourcesFor(it, cleanIds) }
+            ?: emptyList()
+    }
+
+    private fun filterPublicResourcesFor(list: List<Resource>, unitIds: List<String>): List<Resource> {
+        val idSet = unitIds.map { it.lowercase(Locale.US) }.toSet()
+        return list.filter {
+            it.unitId.trim().lowercase(Locale.US) in idSet && it.visibility == "public"
+        }
+    }
+
+    /**
+     * Merges a freshly fetched slice into the cached snapshot for the given
+     * units, so a subset fetch never shrinks the offline copy to that subset.
+     */
+    private fun mergeResourcesIntoCache(context: Context, unitIds: Collection<String>, fresh: List<Resource>) {
+        val idSet = unitIds.map { it.lowercase(Locale.US) }.toSet()
+        val merged = LocalCache.loadResources(context).orEmpty()
+            .filterNot { it.unitId.trim().lowercase(Locale.US) in idSet } + fresh
+        LocalCache.saveResources(context, merged)
+    }
+
     open suspend fun getAllResources(context: Context? = null): List<Resource> {
         val cached = context?.let { LocalCache.loadResources(it) }
+        if (cached != null && context != null &&
+            LocalCache.isFresh(context, LocalCache.KEY_RESOURCES, CACHE_TTL_MS)
+        ) {
+            return cached
+        }
         return try {
             val remote = client.from("resources").select().decodeList<Resource>()
             context?.let { LocalCache.saveResources(it, remote) }
@@ -177,6 +272,9 @@ open class SupabaseRepository {
 
     companion object {
         const val R2_PUBLIC_BASE_URL = CloudflareR2.PUBLIC_URL
+
+        /** How long a cached table is served without a refetch: five minutes. */
+        const val CACHE_TTL_MS = 5 * 60 * 1000L
     }
 
     fun resolvePublicUrl(filePath: String): String {
@@ -194,33 +292,38 @@ open class SupabaseRepository {
 
         val targetUrl = resolvePublicUrl(resource.filePath)
 
-        val bytes = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = URL(targetUrl).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000
-                conn.readTimeout = 30000
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                    conn.inputStream.use { it.readBytes() }
-                } else {
-                    null
+        // Streams to disk as the bytes arrive rather than reading the whole file
+        // into memory first: a large past-paper PDF used to arrive as one
+        // ByteArray on the heap before a single byte touched the disk.
+        try {
+            withContext(Dispatchers.IO) {
+                val primaryDone = runCatching { downloadTo(targetUrl, file) }.isSuccess
+                if (!primaryDone) {
+                    val relative = resource.filePath
+                        .removePrefix("http://").removePrefix("https://").removePrefix("/")
+                    val fallbackUrl = "${Supabase.SUPABASE_URL}/storage/v1/object/public/resources/$relative"
+                    downloadTo(fallbackUrl, file)
                 }
-            }.getOrNull() ?: run {
-                val relative = resource.filePath.removePrefix("http://").removePrefix("https://").removePrefix("/")
-                val fallbackUrl = "${Supabase.SUPABASE_URL}/storage/v1/object/public/resources/$relative"
-                val conn = URL(fallbackUrl).openConnection() as HttpURLConnection
-                conn.connectTimeout = 15000
-                conn.readTimeout = 30000
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                    throw IOException("HTTP download failed with response code ${conn.responseCode}")
-                }
-                conn.inputStream.use { it.readBytes() }
             }
-        }
-
-        withContext(Dispatchers.IO) {
-            file.writeBytes(bytes)
+        } catch (e: Exception) {
+            // Never leave a half-written file behind to look "downloaded".
+            file.delete()
+            throw e
         }
         return file
+    }
+
+    /** Streams [url] to [file] through a 64 KB window; throws IOException on a non-200 response. */
+    private fun downloadTo(url: String, file: File) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 15000
+        conn.readTimeout = 30000
+        if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+            throw IOException("HTTP download failed with response code ${conn.responseCode}")
+        }
+        conn.inputStream.use { input ->
+            FileOutputStream(file).use { output -> input.copyTo(output, 64 * 1024) }
+        }
     }
 
     private fun utcNow(): String =
@@ -299,8 +402,11 @@ open class SupabaseRepository {
             createdAt = utcNow()
         )
 
-        // Step 3: local cache + disk for instant offline access
-        val current = runCatching { getAllResources(context) }.getOrDefault(emptyList()).toMutableList()
+        // Step 3: local cache + disk for instant offline access.
+        // The cache is updated in place rather than re-fetched: uploading N files
+        // used to mean N downloads of the whole resources table, one after each
+        // insert, because this step called getAllResources().
+        val current = LocalCache.loadResources(context).orEmpty().toMutableList()
         current.removeAll { it.id == resource.id }
         current.add(0, resource)
         LocalCache.saveResources(context, current)
