@@ -1,28 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only Search stays in the app bar. Rate, Share, course selection and About
+     moved into the navigation drawer, which is where the redesign keeps every
+     destination; see DrawerView. -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
         android:id="@+id/action_search"
         android:icon="@drawable/ic_search"
-        android:title="@string/search_in_document"
-        app:showAsAction="ifRoom" />
-    <!-- Hidden unless Google Play installed this copy, the only install a rating can come
-         from. MainActivity.installedFromPlay decides. -->
-    <item
-        android:id="@+id/action_rate"
-        android:title="@string/rate_app"
-        android:visible="false"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/action_share_app"
-        android:title="@string/share_app"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/action_select_course"
-        android:title="@string/my_course_program"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/action_about"
-        android:title="@string/about_gander"
-        app:showAsAction="never" />
+        android:title="@string/drawer_search"
+        app:showAsAction="always" />
 </menu>

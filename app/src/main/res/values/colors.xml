@@ -51,6 +51,12 @@
     <color name="audio_backdrop">#FF0D141C</color>
 
 
+
+    <!-- Freshness chip on My Units: green, kept in the night palette too so the
+         chip stays a "this is fresh" signal after dark. -->
+    <color name="gander_green">#1E8E5A</color>
+    <color name="gander_green_container">#E7F5EE</color>
+
     <!-- Launcher background -->
     <color name="ic_launcher_background">#FAFDF7</color>
 </resources>
