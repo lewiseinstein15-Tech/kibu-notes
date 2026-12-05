@@ -63,7 +63,7 @@
     <string name="empty_folder">Nothing to show in this folder.</string>
     <!-- What the list of a .zip says in place of its contents. The second is a zip handed
          over as a stream rather than a file, which has to be read from the start and so
-         cannot be lookeded inside; a saved copy is a file. -->
+         cannot be looked inside; a saved copy is a file. -->
     <string name="archive_unreadable">Kibu Notes can\'t read this zip. It may be damaged, or not a zip at all.</string>
     <string name="archive_not_seekable">Kibu Notes can\'t look inside this zip from where it is. Save a copy from the menu and open that instead.</string>
     <string name="archive_too_large">This zip holds more files than Kibu Notes can list.</string>
@@ -260,4 +260,7 @@
     <string name="apply">Apply</string>
     <string name="label_year">Year</string>
     <string name="label_semester">Semester</string>
+
+    <!-- The freshness chip beside My Units, carrying a relative time span -->
+    <string name="updated_prefix">Updated %1$s</string>
 </resources>
