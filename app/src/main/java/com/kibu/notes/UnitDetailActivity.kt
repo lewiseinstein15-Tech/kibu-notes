@@ -126,7 +126,10 @@ class UnitDetailActivity : AppCompatActivity() {
         }
 
         val toolbar = MaterialToolbar(this).apply {
-            title = if (unitCode.isNotEmpty()) "$unitCode - $unitTitle" else unitTitle
+            // The code above the unit's name, the way the prototype draws the detail
+            // bar: SCS 101 over Introduction to Computing.
+            title = if (unitCode.isNotEmpty()) unitCode else unitTitle
+            subtitle = if (unitCode.isNotEmpty()) unitTitle else null
             navigationIcon = AppCompatResources.getDrawable(this@UnitDetailActivity, R.drawable.ic_back)
             navigationContentDescription = getString(R.string.back)
             setNavigationOnClickListener { finish() }
@@ -238,7 +241,7 @@ class UnitDetailActivity : AppCompatActivity() {
             setPadding(24, 20, 24, 20)
 
             addView(TextView(this@UnitDetailActivity).apply {
-                text = "📄"
+                text = "\ud83d\udcc4"
                 textSize = 24f
                 setPadding(0, 0, 20, 0)
             })
@@ -405,7 +408,7 @@ class UnitDetailActivity : AppCompatActivity() {
                 setPadding(16, 12, 16, 12)
 
                 addView(TextView(this@UnitDetailActivity).apply {
-                    text = "📄"
+                    text = "\ud83d\udcc4"
                     textSize = 18f
                     setPadding(0, 0, 16, 0)
                 })

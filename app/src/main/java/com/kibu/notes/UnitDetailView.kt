@@ -5,11 +5,13 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.format.Formatter
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -25,7 +27,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.imageview.ShapeableImageView
-import com.google.android.material.tabs.TabLayout
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.kibu.notes.data.SupabaseRepository
@@ -39,9 +40,26 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
+/**
+ * One unit's materials, as the prototype draws the screen.
+ *
+ * The category tabs become chips - and gain the fourth category the data has had
+ * all along: Topics, Past papers, CATs and Shared, each its own pill. Every
+ * document is the same card the rest of the app uses, carrying its badge or
+ * thumbnail, one title line, one quiet meta line, and an action pair: the filled
+ * button is what the document is ready for (Open when it is on the device,
+ * Download when it is not) and the greyed icon beside it names the other one.
+ * Long-press still reports or recategorises, and the hint bar says so.
+ */
 object UnitDetailView {
 
     private var job: Job? = null
+
+    /** The four category buckets the chips select. */
+    private const val BUCKET_TOPICS = 0
+    private const val BUCKET_PAST_PAPERS = 1
+    private const val BUCKET_CATS = 2
+    private const val BUCKET_SHARED = 3
 
     fun render(
         context: Context,
@@ -57,28 +75,129 @@ object UnitDetailView {
             render(context, container, unit, repository, null, onOpenFile)
         }
 
-        val tabLayout = TabLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(16, 16, 16, 16) }
-            addTab(newTab().setText("Topics"))
-            addTab(newTab().setText("Past papers"))
-            addTab(newTab().setText("Shared"))
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        fun attrColor(attr: Int): Int {
+            val out = TypedValue()
+            context.theme.resolveAttribute(attr, out, true)
+            return out.data
         }
-        container.addView(tabLayout)
+        val onSurfaceVariant = attrColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        val onPrimary = attrColor(com.google.android.material.R.attr.colorOnPrimary)
+        val onPrimaryContainer = attrColor(com.google.android.material.R.attr.colorOnPrimaryContainer)
 
         val contentContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
         }
+
+        // The category chips. CATs gets its own bucket for the first time: the
+        // upload and report flows always offered it, and the old tabs buried it
+        // inside Shared.
+        val chipStrip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val chips = mutableListOf<Pair<TextView, Int>>()
+        var loadedResources: List<Resource> = emptyList()
+
+        fun selectBucket(bucket: Int) {
+            chips.forEach { (chip, chipBucket) ->
+                val active = chipBucket == bucket
+                chip.setBackgroundResource(
+                    if (active) R.drawable.sheet_pill_bg_selected else R.drawable.sheet_pill_bg
+                )
+                chip.setTextColor(if (active) onPrimary else onSurfaceVariant)
+            }
+
+            contentContainer.removeAllViews()
+
+            val filtered = loadedResources.filter { bucketOf(it) == bucket }
+            if (filtered.isEmpty()) {
+                contentContainer.addView(TextView(context).apply {
+                    text = context.getString(
+                        when (bucket) {
+                            BUCKET_TOPICS -> R.string.no_topics_available
+                            BUCKET_PAST_PAPERS -> R.string.no_past_papers_available
+                            BUCKET_CATS -> R.string.no_cats_available
+                            else -> R.string.no_shared_available
+                        }
+                    )
+                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+                    gravity = Gravity.CENTER
+                    setPadding(48, 64, 48, 64)
+                })
+            } else {
+                filtered.forEach { res ->
+                    contentContainer.addView(
+                        createDocCard(context, res, repository, onOpenFile, onRefresh, loadedResources)
+                    )
+                }
+            }
+
+            // The long-press affordance, stated where the gesture happens.
+            contentContainer.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setBackgroundResource(R.drawable.hint_bg)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(dp(14), dp(2), dp(14), dp(18))
+                }
+                addView(ImageView(context).apply {
+                    setImageResource(R.drawable.ic_info)
+                    setColorFilter(onPrimaryContainer)
+                    layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply {
+                        marginEnd = dp(9)
+                        topMargin = dp(2)
+                    }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+                addView(TextView(context).apply {
+                    text = context.getString(R.string.long_press_hint)
+                    textSize = 11.5f
+                    setTextColor(onPrimaryContainer)
+                })
+            })
+        }
+
+        listOf(
+            R.string.category_topics to BUCKET_TOPICS,
+            R.string.category_past_papers to BUCKET_PAST_PAPERS,
+            R.string.category_cats to BUCKET_CATS,
+            R.string.category_shared to BUCKET_SHARED
+        ).forEach { (labelRes, bucket) ->
+            val chip = TextView(context).apply {
+                text = context.getString(labelRes)
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(labelRes)
+                setBackgroundResource(R.drawable.sheet_pill_bg)
+                setTextColor(onSurfaceVariant)
+                setPadding(dp(15), dp(7), dp(15), dp(7))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener { selectBucket(bucket) }
+            }
+            chips += chip to bucket
+            chipStrip.addView(chip)
+        }
+
+        container.addView(HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(14), dp(6), dp(14), dp(10))
+            addView(chipStrip)
+        })
         container.addView(contentContainer)
 
         if (!initialResources.isNullOrEmpty()) {
-            setupTabsAndDisplay(context, contentContainer, initialResources, repository, onOpenFile, tabLayout, onRefresh)
+            loadedResources = initialResources
+            selectBucket(BUCKET_TOPICS)
             return
         }
 
@@ -109,131 +228,56 @@ object UnitDetailView {
                 }
                 contentContainer.addView(emptyView)
             } else {
-                setupTabsAndDisplay(context, contentContainer, resources, repository, onOpenFile, tabLayout, onRefresh)
+                loadedResources = resources
+                selectBucket(BUCKET_TOPICS)
             }
         }
     }
 
-    private fun setupTabsAndDisplay(
-        context: Context,
-        contentContainer: ViewGroup,
-        resources: List<Resource>,
-        repository: SupabaseRepository,
-        onOpenFile: (File) -> Unit,
-        tabLayout: TabLayout,
-        onRefresh: () -> Unit
-    ) {
-        fun showTab(tabIndex: Int) {
-            contentContainer.removeAllViews()
-            val filtered = when (tabIndex) {
-                0 -> resources.filter { res ->
-                    val cat = res.category.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    val type = res.resourceType.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    cat.contains("topic") || type.contains("topic")
-                }
-                1 -> resources.filter { res ->
-                    val cat = res.category.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    val type = res.resourceType.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    cat.contains("past") || cat.contains("paper") || type.contains("past") || type.contains("paper")
-                }
-                else -> resources.filter { res ->
-                    val cat = res.category.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    val type = res.resourceType.lowercase(Locale.getDefault()).replace("_", " ").trim()
-                    val isTopic = cat.contains("topic") || type.contains("topic")
-                    val isPast = cat.contains("past") || cat.contains("paper") || type.contains("past") || type.contains("paper")
-                    !isTopic && !isPast
-                }
-            }
-
-            if (filtered.isEmpty()) {
-                val emptyView = TextView(context).apply {
-                    text = when (tabIndex) {
-                        0 -> "No topics available"
-                        1 -> "No past papers available"
-                        else -> "No shared resources available"
-                    }
-                    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-                    gravity = Gravity.CENTER
-                    setPadding(48, 64, 48, 64)
-                }
-                contentContainer.addView(emptyView)
-            } else {
-                displayResources(context, contentContainer, filtered, repository, onOpenFile, onRefresh, allUnitResources = resources)
-            }
+    /**
+     * Which chip a resource belongs under. The old tabs used the same matching for
+     * their three; the CATs bucket simply takes what used to fall through into
+     * Shared, so nothing moves between the others.
+     */
+    private fun bucketOf(res: Resource): Int {
+        val cat = res.category.lowercase(Locale.getDefault()).replace("_", " ").trim()
+        val type = res.resourceType.lowercase(Locale.getDefault()).replace("_", " ").trim()
+        return when {
+            cat.contains("topic") || type.contains("topic") -> BUCKET_TOPICS
+            cat.contains("past") || cat.contains("paper") ||
+                type.contains("past") || type.contains("paper") -> BUCKET_PAST_PAPERS
+            cat.contains("cat") || type.contains("cat") -> BUCKET_CATS
+            else -> BUCKET_SHARED
         }
-
-        tabLayout.clearOnTabSelectedListeners()
-        tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab) {
-                showTab(tab.position)
-            }
-            override fun onTabUnselected(tab: TabLayout.Tab) {}
-            override fun onTabReselected(tab: TabLayout.Tab) {}
-        })
-
-        showTab(tabLayout.selectedTabPosition)
     }
 
-    private fun displayResources(
-        context: Context,
-        container: ViewGroup,
-        resources: List<Resource>,
-        repository: SupabaseRepository,
-        onOpenFile: (File) -> Unit,
-        onRefresh: () -> Unit,
-        allUnitResources: List<Resource>
-    ) {
-        val resCard = MaterialCardView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(16, 0, 16, 24) }
-            cardElevation = 0f
-            strokeWidth = (1 * context.resources.displayMetrics.density).toInt()
-            setStrokeColor(
-                ColorStateList.valueOf(
-                    MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
-                )
-            )
-        }
-
-        val resLayout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 16, 16, 16)
-        }
-
-        resources.forEachIndexed { index, res ->
-            val resRow = createResourceRowView(context, res, repository, onOpenFile, onRefresh, allUnitResources)
-            resLayout.addView(resRow)
-
-            if (index < resources.size - 1) {
-                val divider = View(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        (1 * context.resources.displayMetrics.density).toInt()
-                    ).apply { setMargins(0, 8, 0, 8) }
-                    setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant))
-                }
-                resLayout.addView(divider)
-            }
-        }
-
-        resCard.addView(resLayout)
-        container.addView(resCard)
-    }
-
-    private fun createResourceRowView(
+    /**
+     * One document's card: badge or thumbnail, title, one meta line, and the action
+     * pair. The filled button is what the document is ready for; the greyed icon
+     * beside it names the other one, honestly disabled rather than absent.
+     */
+    private fun createDocCard(
         context: Context,
         res: Resource,
         repository: SupabaseRepository,
         onOpenFile: (File) -> Unit,
         onRefresh: () -> Unit,
         allUnitResources: List<Resource>
-    ): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 12, 0, 12)
+    ): MaterialCardView {
+        val density = context.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val card = MaterialCardView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(14), 0, dp(14), dp(10)) }
+            cardElevation = 0f
+            radius = dp(14).toFloat()
+            strokeWidth = dp(1)
+            setStrokeColor(ColorStateList.valueOf(
+                MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant)
+            ))
             isClickable = true
             isFocusable = true
             setOnLongClickListener {
@@ -242,16 +286,23 @@ object UnitDetailView {
             }
         }
 
+        val inner = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         val nameForBadge = res.fileName.ifEmpty { res.title }
         val ext = nameForBadge.substringAfterLast('.', "").lowercase(Locale.getDefault())
         val (badgeText, badgeColor) = badgeFor(nameForBadge, null)
 
         val badgeFrame = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                (40 * context.resources.displayMetrics.density).toInt(),
-                (40 * context.resources.displayMetrics.density).toInt()
-            ).apply {
-                marginEnd = (14 * context.resources.displayMetrics.density).toInt()
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                marginEnd = dp(12)
             }
         }
 
@@ -297,7 +348,7 @@ object UnitDetailView {
         }
 
         checkAndLoadThumb()
-        row.addView(badgeFrame)
+        topRow.addView(badgeFrame)
 
         val infoLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -312,78 +363,91 @@ object UnitDetailView {
         }
         infoLayout.addView(titleView)
 
-        val subtitleParts = mutableListOf<String>()
+        // One quiet meta line, as the prototype draws it: the type, the size, the exam
+        // year and who shared it, all joined by middots.
+        val metaParts = mutableListOf<String>()
         if (res.resourceType.isNotEmpty()) {
-            subtitleParts += res.resourceType.replace("_", " ").replaceFirstChar {
+            metaParts += res.resourceType.replace("_", " ").replaceFirstChar {
                 if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
             }
         }
         if (res.fileSize > 0) {
-            subtitleParts += Formatter.formatShortFileSize(context, res.fileSize)
+            metaParts += Formatter.formatShortFileSize(context, res.fileSize)
         }
         if (res.examYear != null && res.examYear > 0) {
-            subtitleParts += "Exam: ${res.examYear}"
+            metaParts += "Exam: ${res.examYear}"
         }
-
-        if (subtitleParts.isNotEmpty()) {
-            val subView = TextView(context).apply {
-                text = subtitleParts.joinToString(" • ")
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            }
-            infoLayout.addView(subView)
-        }
-
         val uploaderName = res.description?.trim().orEmpty()
         if (uploaderName.isNotEmpty()) {
-            val uploaderView = TextView(context).apply {
-                text = if (uploaderName.lowercase(Locale.getDefault()).startsWith("shared by")) {
-                    uploaderName
-                } else {
-                    context.getString(R.string.shared_by, uploaderName)
-                }
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
+            metaParts += if (uploaderName.lowercase(Locale.getDefault()).startsWith("shared by")) {
+                uploaderName
+            } else {
+                context.getString(R.string.shared_by, uploaderName)
             }
-            infoLayout.addView(uploaderView)
         }
 
-        row.addView(infoLayout)
+        if (metaParts.isNotEmpty()) {
+            infoLayout.addView(TextView(context).apply {
+                text = metaParts.joinToString(" \u00b7 ")
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+            })
+        }
+        topRow.addView(infoLayout)
+        inner.addView(topRow)
 
-        val actionFrame = FrameLayout(context).apply {
+        val actionsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+            ).apply { topMargin = dp(11) }
         }
+        inner.addView(actionsRow)
+
+        // The action the document is not ready for: an outlined icon button, named
+        // for TalkBack and disabled rather than quietly missing.
+        fun outlineIconButton(iconRes: Int, labelRes: Int): MaterialButton =
+            MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setIconResource(iconRes)
+                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                cornerRadius = dp(10)
+                contentDescription = context.getString(labelRes)
+                isEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(8) }
+            }
 
         fun updateActionState() {
-            actionFrame.removeAllViews()
+            actionsRow.removeAllViews()
 
             val downloaded = repository.isResourceDownloaded(context, res)
 
             if (downloaded) {
-                val openBtn = MaterialButton(context).apply {
+                actionsRow.addView(MaterialButton(context).apply {
                     text = context.getString(R.string.open_file_action)
                     setIconResource(R.drawable.ic_check)
                     iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
-                    setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSecondaryContainer))
-                    setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSecondaryContainer))
-                    iconTint = ColorStateList.valueOf(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSecondaryContainer))
-                    strokeWidth = 0
+                    cornerRadius = dp(10)
                     setOnClickListener {
                         val file = repository.getLocalResourceFile(context, res)
                         onOpenFile(file)
                     }
-                }
-                actionFrame.addView(openBtn)
+                })
+                actionsRow.addView(
+                    outlineIconButton(R.drawable.ic_download, R.string.download)
+                )
             } else {
-                val downloadBtn = MaterialButton(context).apply {
+                actionsRow.addView(MaterialButton(context).apply {
                     text = context.getString(R.string.download)
                     setIconResource(R.drawable.ic_down)
                     iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                    cornerRadius = dp(10)
                     setOnClickListener {
-                        actionFrame.removeAllViews()
+                        actionsRow.removeAllViews()
                         val progressView = LinearLayout(context).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER
@@ -393,7 +457,7 @@ object UnitDetailView {
                                 layoutParams = LinearLayout.LayoutParams(48, 48)
                             })
                         }
-                        actionFrame.addView(progressView)
+                        actionsRow.addView(progressView)
 
                         CoroutineScope(Dispatchers.Main).launch {
                             val downloadedFile = runCatching {
@@ -411,15 +475,17 @@ object UnitDetailView {
                             }
                         }
                     }
-                }
-                actionFrame.addView(downloadBtn)
+                })
+                actionsRow.addView(
+                    outlineIconButton(R.drawable.ic_open_file, R.string.open_file_action)
+                )
             }
         }
 
         updateActionState()
-        row.addView(actionFrame)
 
-        return row
+        card.addView(inner)
+        return card
     }
 
     private fun showReportBottomSheet(
