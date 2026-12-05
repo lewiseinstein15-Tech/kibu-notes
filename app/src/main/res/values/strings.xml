@@ -14,7 +14,6 @@
     <string name="skip">Skip</string>
     <string name="shared_by">Shared by %1$s</string>
     <string name="selected_program">Selected Program / Course</string>
-    <string name="my_course_program">My course/program</string>
     <string name="loading_programs">Loading programs…</string>
     <string name="failed_to_load_programs">Failed to load programs from database</string>
     <string name="retry">Retry</string>
@@ -29,7 +28,6 @@
     <string name="select_year_semester">Select Year &amp; Semester</string>
     <string name="tap_to_select_year">Tap to select year &amp; semester</string>
     <string name="academic_period">Academic Year &amp; Semester</string>
-    <string name="change_program">Change Course Program</string>
     <string name="no_units_found">No units found for %1$s</string>
     <string name="no_notes_for_unit">No study materials available yet</string>
     <string name="year_semester_header">Year %1$d, Semester %2$d</string>
@@ -65,7 +63,7 @@
     <string name="empty_folder">Nothing to show in this folder.</string>
     <!-- What the list of a .zip says in place of its contents. The second is a zip handed
          over as a stream rather than a file, which has to be read from the start and so
-         cannot be looked inside; a saved copy is a file. -->
+         cannot be lookeded inside; a saved copy is a file. -->
     <string name="archive_unreadable">Kibu Notes can\'t read this zip. It may be damaged, or not a zip at all.</string>
     <string name="archive_not_seekable">Kibu Notes can\'t look inside this zip from where it is. Save a copy from the menu and open that instead.</string>
     <string name="archive_too_large">This zip holds more files than Kibu Notes can list.</string>
@@ -255,4 +253,11 @@
     <string name="drawer_section_files_sharing">Files &amp; sharing</string>
     <string name="drawer_section_app">App</string>
     <string name="drawer_footer">Kibu Notes %1$s · Kibabii University</string>
+
+    <!-- Course &amp; period bottom sheet -->
+    <string name="course_period_title">Course &amp; period</string>
+    <string name="course_period_subtitle">My Units shows only the units of this selection.</string>
+    <string name="apply">Apply</string>
+    <string name="label_year">Year</string>
+    <string name="label_semester">Semester</string>
 </resources>
