@@ -263,4 +263,11 @@
 
     <!-- The freshness chip beside My Units, carrying a relative time span -->
     <string name="updated_prefix">Updated %1$s</string>
+
+    <!-- Unit detail -->
+    <string name="long_press_hint">Long-press a document to report it or change its category.</string>
+    <string name="no_topics_available">No topics available</string>
+    <string name="no_past_papers_available">No past papers available</string>
+    <string name="no_cats_available">No CATs available</string>
+    <string name="no_shared_available">No shared resources available</string>
 </resources>
