@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.toColorInt
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.color.MaterialColors
 import com.kibu.notes.R
@@ -343,6 +344,5 @@ class DrawerView @JvmOverloads constructor(
         announceNightModeTarget(isDark)
     }
 
-    private fun String.toColorIntSafe(): Int =
-        android.graphics.Color.parseColor(this)
+    private fun String.toColorIntSafe(): Int = toColorInt()
 }

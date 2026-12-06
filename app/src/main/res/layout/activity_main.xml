@@ -127,6 +127,7 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:layout_gravity="center"
+                            android:importantForAccessibility="no"
                             android:src="@drawable/ic_book"
                             app:tint="?attr/colorPrimary" />
                     </FrameLayout>
