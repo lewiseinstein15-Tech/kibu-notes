@@ -14,7 +14,6 @@
     <string name="skip">Skip</string>
     <string name="shared_by">Shared by %1$s</string>
     <string name="selected_program">Selected Program / Course</string>
-    <string name="my_course_program">My course/program</string>
     <string name="loading_programs">Loading programs…</string>
     <string name="failed_to_load_programs">Failed to load programs from database</string>
     <string name="retry">Retry</string>
@@ -29,7 +28,6 @@
     <string name="select_year_semester">Select Year &amp; Semester</string>
     <string name="tap_to_select_year">Tap to select year &amp; semester</string>
     <string name="academic_period">Academic Year &amp; Semester</string>
-    <string name="change_program">Change Course Program</string>
     <string name="no_units_found">No units found for %1$s</string>
     <string name="no_notes_for_unit">No study materials available yet</string>
     <string name="year_semester_header">Year %1$d, Semester %2$d</string>
@@ -76,7 +74,7 @@
     <string name="entry_locked_unsupported">This file is locked in a way Kibu Notes can\'t unlock</string>
     <string name="entry_unsupported">Packed in a format Kibu Notes can\'t unpack</string>
     <string name="entry_unsupported_open">This file is packed in a way Kibu Notes can\'t read</string>
-    <!-- Asking for a file's password, in the words the PDF viewer asks for a PDF's -->ea
+    <!-- Asking for a file's password, in the words the PDF viewer asks for a PDF's -->
     <string name="password_title">This file is password protected</string>
 
     <string name="password_message">Enter its password to open it.</string>
@@ -183,7 +181,6 @@
     <string name="category_shared">Shared</string>
     <string name="about_close">Close</string>
     <string name="no_browser">No app can open links</string>
-    <string name="toggle_theme">Toggle theme</string>
     <string name="switch_to_light_mode">Switch to light mode</string>
     <string name="switch_to_dark_mode">Switch to dark mode</string>
     <!-- Becomes the viewer's title, so it reads as the document it is -->
@@ -248,7 +245,29 @@
     <string name="allow_install_permission_message">To install updates, please allow Kibu Notes to install unknown apps in your phone\'s settings.</string>
     <string name="open_settings">Open Settings</string>
 
-    <!-- Bottom Navigation -->
-    <string name="nav_study">Study</string>
-    <string name="nav_trends">Trends</string>
+
+    <!-- Navigation drawer: the one global navigation surface. -->
+    <string name="open_nav_drawer">Open navigation drawer</string>
+    <string name="drawer_search">Search</string>
+    <string name="drawer_section_study">Study</string>
+    <string name="drawer_section_files_sharing">Files &amp; sharing</string>
+    <string name="drawer_section_app">App</string>
+    <string name="drawer_footer">Kibu Notes %1$s · Kibabii University</string>
+
+    <!-- Course &amp; period bottom sheet -->
+    <string name="course_period_title">Course &amp; period</string>
+    <string name="course_period_subtitle">My Units shows only the units of this selection.</string>
+    <string name="apply">Apply</string>
+    <string name="label_year">Year</string>
+    <string name="label_semester">Semester</string>
+
+    <!-- The freshness chip beside My Units, carrying a relative time span -->
+    <string name="updated_prefix">Updated %1$s</string>
+
+    <!-- Unit detail -->
+    <string name="long_press_hint">Long-press a document to report it or change its category.</string>
+    <string name="no_topics_available">No topics available</string>
+    <string name="no_past_papers_available">No past papers available</string>
+    <string name="no_cats_available">No CATs available</string>
+    <string name="no_shared_available">No shared resources available</string>
 </resources>

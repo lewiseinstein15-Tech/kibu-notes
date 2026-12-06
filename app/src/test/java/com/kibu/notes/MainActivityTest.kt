@@ -589,13 +589,12 @@ class MainActivityTest {
     @Test
     fun aboutDialogShowsVersion() {
         val controller = home()
-        controller.get().findViewById<MaterialToolbar>(R.id.toolbar)
-            .menu.performIdentifierAction(R.id.action_about, 0)
+        // About moved into the navigation drawer with the redesign, so it is the
+        // drawer's item that is clicked, the way a reader reaches it now.
+        controller.get().findViewById<View>(R.id.drawerItemAbout).performClick()
         shadowOf(context.mainLooper).idle()
 
-        val dialog = shadowOf(ShadowDialog.getLatestDialog()).let {
-            ShadowDialog.getLatestDialog()
-        }
+        val dialog = ShadowDialog.getLatestDialog()
         assertThat(dialog).isNotNull()
         val text = dialog.findViewById<TextView>(R.id.aboutVersion).text.toString()
         assertThat(text).contains("Version")

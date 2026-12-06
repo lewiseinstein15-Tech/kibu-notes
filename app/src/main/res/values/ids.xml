@@ -2,4 +2,17 @@
 <resources>
     <item name="myUnitsView" type="id" />
     <item name="myUnitsContainer" type="id" />
+    <!-- Drawer items, so a test can click one the way a reader does -->
+    <item name="drawerItemUnits" type="id" />
+    <item name="drawerItemRecentFiles" type="id" />
+    <item name="drawerItemFolders" type="id" />
+    <item name="drawerItemSearch" type="id" />
+    <item name="drawerItemShare" type="id" />
+    <item name="drawerItemOpenFile" type="id" />
+    <item name="drawerItemCheckUpdates" type="id" />
+    <item name="drawerItemNightMode" type="id" />
+    <item name="drawerItemRate" type="id" />
+    <item name="drawerItemAbout" type="id" />
+    <item name="drawerCourse" type="id" />
+    <item name="drawerVersion" type="id" />
 </resources>

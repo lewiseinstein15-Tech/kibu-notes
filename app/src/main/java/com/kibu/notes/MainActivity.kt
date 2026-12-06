@@ -28,7 +28,6 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -71,8 +70,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.tabs.TabLayout
-import com.google.android.material.tabs.TabLayoutMediator
 import com.kibu.notes.data.LocalCache
 import java.io.File
 import java.net.URL
@@ -81,6 +78,7 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 
 import com.kibu.notes.ui.BottomNavigationView
+import com.kibu.notes.ui.DrawerView
 
 class MainActivity : AppCompatActivity() {
 
@@ -103,7 +101,6 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var myUnitsView: View
     private lateinit var myUnitsContainer: LinearLayout
     private lateinit var bottomNav: BottomNavigationView
-    private lateinit var tabLayout: TabLayout
     lateinit var viewPager: ViewPager2
     internal val recentsAdapter = RowAdapter()
     internal val foldersAdapter = RowAdapter()
@@ -112,9 +109,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var selectedProgramCard: View
     private lateinit var selectedProgramText: TextView
     private lateinit var selectedPeriodText: TextView
-    private lateinit var topBarStartContainer: View
-    private lateinit var themeToggleBtn: ImageButton
-    private lateinit var checkUpdateBtn: ImageButton
+    private lateinit var drawerLayout: DrawerLayout
+    internal lateinit var drawer: DrawerView
+    private lateinit var freshnessPill: LinearLayout
+    private lateinit var freshnessView: TextView
 
     @VisibleForTesting
     internal var supabaseRepository: SupabaseRepository = SupabaseRepository()
@@ -209,46 +207,56 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        drawerLayout = findViewById(R.id.root)
+        drawer = findViewById(R.id.drawerView)
+
         toolbar = findViewById(R.id.toolbar)
         lockup = findViewById(R.id.lockup)
-        topBarStartContainer = findViewById(R.id.topBarStartContainer)
-        themeToggleBtn = findViewById(R.id.themeToggleBtn)
-        checkUpdateBtn = findViewById(R.id.checkUpdateBtn)
-        updateThemeToggleIcon()
-        themeToggleBtn.setOnClickListener {
-            val isDark = Settings.isAppDarkTheme(this)
-            val newDark = !isDark
-            Settings.setAppDarkTheme(this, newDark)
-            Settings.applyAppTheme(this)
-            updateThemeToggleIcon()
-        }
-        checkUpdateBtn.setOnClickListener {
-            UpdateEngine.checkForUpdates(this, quiet = false)
-        }
-        toolbar.setNavigationOnClickListener { backCallback.handleOnBackPressed() }
-        // render() rewrites the title and navigation icon on every resume and on
-        // every folder change, but never touches the menu, so inflating once here
-        // survives all of it.
-        toolbar.inflateMenu(R.menu.main_menu)
-        // Set once, like the inflate: the installer cannot change while this process
-        // lives, because any reinstall or update kills the process first.
-        toolbar.menu.findItem(R.id.action_rate).isVisible = installedFromPlay()
-        toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_search -> {
-                    startActivity(Intent(this, SearchActivity::class.java))
-                    true
-                }
-                R.id.action_rate -> { openPlayListing(); true }
-                R.id.action_share_app -> { shareKibuNotes(); true }
-                R.id.action_select_course -> {
-                    showCourseSelectorIfNeeded()
-                    true
-                }
-                R.id.action_about -> { showAbout(); true }
-                else -> false
+        // The hamburger opens the drawer at the root; inside a folder the same slot
+        // becomes the back arrow, and the drawer stays one edge-swipe away.
+        toolbar.setNavigationOnClickListener {
+            when {
+                drawerLayout.isDrawerOpen(GravityCompat.START) ->
+                    drawerLayout.closeDrawer(GravityCompat.START)
+                stack.isNotEmpty() -> backCallback.handleOnBackPressed()
+                else -> drawerLayout.openDrawer(GravityCompat.START)
             }
         }
+        // render() rewrites the title and navigation icon on every resume and on
+        // every folder change, but never touches the menu, so inflating once here
+        // survives all of it. Only Search stays in the app bar; everything else the
+        // old overflow menu did moved into the drawer.
+        toolbar.inflateMenu(R.menu.main_menu)
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_search) {
+                startActivity(Intent(this, SearchActivity::class.java))
+                true
+            } else {
+                false
+            }
+        }
+
+        // Set once, like the old menu item was: the installer cannot change while this
+        // process lives, because any reinstall or update kills the process first.
+        drawer.setRateVisible(installedFromPlay())
+        drawer.setNightMode(Settings.isAppDarkTheme(this))
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }
+            .getOrNull().orEmpty()
+        drawer.setVersionText(getString(R.string.drawer_footer, version))
+
+        // Back closes the drawer first, and only then leaves a folder. Added after
+        // backCallback so the dispatcher asks it first while it is enabled.
+        val drawerBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                drawerLayout.closeDrawer(GravityCompat.START)
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, backCallback)
+        onBackPressedDispatcher.addCallback(this, drawerBack)
+        drawerLayout.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) { drawerBack.isEnabled = true }
+            override fun onDrawerClosed(drawerView: View) { drawerBack.isEnabled = false }
+        })
 
         UpdateEngine.checkForUpdates(this, quiet = true)
         progress = findViewById(R.id.loadProgress)
@@ -273,7 +281,6 @@ class MainActivity : AppCompatActivity() {
         }
         list.adapter = adapter
 
-        tabLayout = findViewById(R.id.tabLayout)
         viewPager = findViewById(R.id.viewPager)
 
         myUnitsContainer = LinearLayout(this).apply {
@@ -329,35 +336,81 @@ class MainActivity : AppCompatActivity() {
             adapter = foldersAdapter
         }
 
-        viewPager.adapter = HomePagerAdapter(listOf(myUnitsView, recentsList, foldersList))
+        // The prototype grounds each pane with a heading, the way the tab row used to
+        // label them. My Units carries the freshness chip beside its heading.
+        val unitsHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(2), dp(16), dp(10))
+        }
+        unitsHeading.addView(TextView(this).apply {
+            text = getString(R.string.tab_my_units)
+            textSize = 17.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        freshnessPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.freshness_pill)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            visibility = View.GONE
+        }
+        freshnessPill.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(6) }
+            setBackgroundResource(R.drawable.freshness_dot)
+        })
+        freshnessView = TextView(this).apply {
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(resources.getColor(R.color.gander_green, theme))
+        }
+        freshnessPill.addView(freshnessView)
+        unitsHeading.addView(freshnessPill)
+
+        val unitsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        unitsPage.addView(unitsHeading)
+        unitsPage.addView(
+            myUnitsView,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val recentsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        recentsPage.addView(paneHeader(R.string.tab_recent_files))
+        recentsPage.addView(
+            recentsList,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        val foldersPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        foldersPage.addView(paneHeader(R.string.tab_folders))
+        foldersPage.addView(
+            foldersList,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        )
+
+        viewPager.adapter = HomePagerAdapter(listOf(unitsPage, recentsPage, foldersPage))
         viewPager.offscreenPageLimit = 2
-        TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-            tab.text = when (position) {
-                0 -> getString(R.string.tab_my_units)
-                1 -> getString(R.string.tab_recent_files)
-                else -> getString(R.string.tab_folders)
-            }
-        }.attach()
 
         bottomNav = findViewById(R.id.bottomNav)
-        bottomNav.onStudySelected = {
-            viewPager.currentItem = 0
-        }
-        bottomNav.onFilesSelected = {
-            openDocument.launch(arrayOf("*/*"))
-        }
-        bottomNav.onTrendsSelected = {
-            viewPager.currentItem = 1
-        }
+        bottomNav.onUnitsSelected = { viewPager.currentItem = 0 }
+        bottomNav.onRecentFilesSelected = { viewPager.currentItem = 1 }
+        bottomNav.onFoldersSelected = { viewPager.currentItem = 2 }
+        bottomNav.setSelectedTab(BottomNavigationView.TAB_UNITS)
+
+        // The drawer's destinations select the same pages the bottom bar does.
+        drawer.onNavigate = { tab -> viewPager.currentItem = tab }
+        drawer.onAction = { action -> handleDrawerAction(action) }
+        drawer.setSelectedTab(BottomNavigationView.TAB_UNITS)
 
         viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 super.onPageSelected(position)
-                if (position == 0) {
-                    bottomNav.setSelectedTab(BottomNavigationView.TAB_STUDY)
-                } else {
-                    bottomNav.setSelectedTab(BottomNavigationView.TAB_TRENDS)
-                }
+                bottomNav.setSelectedTab(position)
+                drawer.setSelectedTab(position)
             }
         })
 
@@ -371,7 +424,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         restoreStack(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this, backCallback)
     }
 
 
@@ -583,14 +635,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateThemeToggleIcon() {
-        val isDark = Settings.isAppDarkTheme(this)
-        themeToggleBtn.setImageResource(
-            if (isDark) R.drawable.ic_theme_light else R.drawable.ic_theme_dark
-        )
-        themeToggleBtn.contentDescription = getString(
-            if (isDark) R.string.switch_to_light_mode else R.string.switch_to_dark_mode
-        )
+    /**
+     * Everything the drawer offers that is not a destination: the old overflow menu
+     * (search, rate, share, about), the old bottom bar's centre button (open a file
+     * from the device) and the old top-bar buttons (check for updates, theme toggle),
+     * all in one place. Nothing the old UI could do is lost.
+     */
+    private fun handleDrawerAction(action: DrawerView.Action) {
+        when (action) {
+            DrawerView.Action.SEARCH -> startActivity(Intent(this, SearchActivity::class.java))
+            DrawerView.Action.OPEN_FILE -> openDocument.launch(arrayOf("*/*"))
+            DrawerView.Action.SHARE -> shareKibuNotes()
+            DrawerView.Action.RATE -> openPlayListing()
+            DrawerView.Action.CHECK_UPDATES -> UpdateEngine.checkForUpdates(this, quiet = false)
+            DrawerView.Action.NIGHT_MODE -> {
+                val newDark = !Settings.isAppDarkTheme(this)
+                Settings.setAppDarkTheme(this, newDark)
+                Settings.applyAppTheme(this)
+                drawer.setNightMode(newDark)
+            }
+            DrawerView.Action.ABOUT -> showAbout()
+        }
     }
 
     private fun render() {
@@ -599,20 +664,31 @@ class MainActivity : AppCompatActivity() {
 
         toolbar.title = here?.label.orEmpty()
         lockup.visibility = if (here == null) View.VISIBLE else View.GONE
-        topBarStartContainer.visibility = if (here == null) View.VISIBLE else View.GONE
         toolbar.navigationIcon =
-            if (here == null) null
+            if (here == null) AppCompatResources.getDrawable(this, R.drawable.ic_menu)
             else AppCompatResources.getDrawable(this, R.drawable.ic_back)
-        toolbar.navigationContentDescription = getString(R.string.back)
+        toolbar.navigationContentDescription = getString(
+            if (here == null) R.string.open_nav_drawer else R.string.back
+        )
 
         val selectedCourse = Settings.getSelectedCourse(this)
         val selectedYear = Settings.getSelectedYear(this)
         val selectedSemester = Settings.getSelectedSemester(this)
         val hasCourse = selectedCourse != null
 
+        // The drawer head always carries where the reader is scoped to, even when the
+        // course card on the screen itself is standing down inside a folder.
+        drawer.setCourseSubtitle(
+            listOfNotNull(
+                selectedCourse,
+                if (selectedYear != null && selectedSemester != null)
+                    getString(R.string.year_semester_header, selectedYear, selectedSemester)
+                else null
+            ).joinToString(" \u00b7 ").ifEmpty { null }
+        )
+
         if (here == null && !hasCourse) {
             selectedProgramCard.visibility = View.GONE
-            tabLayout.visibility = View.GONE
             viewPager.visibility = View.GONE
             list.visibility = View.GONE
             bottomNav.visibility = View.GONE
@@ -628,14 +704,12 @@ class MainActivity : AppCompatActivity() {
             } else {
                 selectedPeriodText.text = getString(R.string.tap_to_select_year)
             }
-            tabLayout.visibility = View.VISIBLE
             viewPager.visibility = View.VISIBLE
             list.visibility = View.GONE
             bottomNav.visibility = View.VISIBLE
             loadMyUnits()
         } else {
             selectedProgramCard.visibility = View.GONE
-            tabLayout.visibility = View.GONE
             viewPager.visibility = View.GONE
             list.visibility = View.VISIBLE
             bottomNav.visibility = View.VISIBLE
@@ -882,6 +956,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** The quiet heading each pane carries, as the prototype draws its home-head. */
+    private fun paneHeader(titleRes: Int): TextView = TextView(this).apply {
+        text = getString(titleRes)
+        textSize = 17.5f
+        setTypeface(null, Typeface.BOLD)
+        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
+        setPadding(dp(16), dp(2), dp(16), dp(10))
+    }
+
+    /**
+     * The freshness chip beside the My Units heading: when the units cache was last
+     * written, as "Updated x ago". The timestamp is the cache's own saved-at, written
+     * in the same commit as the data, so it can never describe an older write.
+     */
+    private fun showFreshness() {
+        val savedAt = LocalCache.savedAt(this, LocalCache.KEY_UNITS)
+        if (savedAt > 0) {
+            freshnessView.text = getString(
+                R.string.updated_prefix,
+                DateUtils.getRelativeTimeSpanString(savedAt)
+            )
+            freshnessPill.visibility = View.VISIBLE
+        } else {
+            freshnessPill.visibility = View.GONE
+        }
+    }
+
     private fun renderMyUnits(
         container: ViewGroup,
         prog: Programme,
@@ -918,10 +1021,11 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        setMargins(16, 8, 16, 16)
+                        setMargins(dp(14), dp(2), dp(14), dp(10))
                     }
                     cardElevation = 0f
-                    strokeWidth = (1 * resources.displayMetrics.density).toInt()
+                    radius = dp(14).toFloat()
+                    strokeWidth = dp(1)
                     setStrokeColor(ColorStateList.valueOf(
                         MaterialColors.getColor(this, MaterialR.attr.colorOutlineVariant)
                     ))
@@ -933,33 +1037,42 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val unitLayout = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(20, 20, 20, 20)
-                }
-
-                val titleRow = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(11), dp(12), dp(11))
                 }
 
-                val unitTitle = TextView(this@MainActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = if (unit.code.isNotEmpty()) "${unit.code} - ${unit.title}" else unit.title
+                if (unit.code.isNotEmpty()) {
+                    unitLayout.addView(TextView(this@MainActivity).apply {
+                        text = unit.code
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(android.graphics.Color.WHITE)
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        // The university navy of the prototype's code badges, dark in
+                        // both themes so its white label keeps its contrast at night.
+                        background = AppCompatResources.getDrawable(
+                            this@MainActivity, R.drawable.badge_bg
+                        )?.mutate()?.apply { setTint(ADD_COLOR) }
+                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(42))
+                    })
+                }
+
+                val body = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { marginStart = dp(12) }
+                }
+
+                body.addView(TextView(this@MainActivity).apply {
+                    text = unit.title
                     setTextAppearance(MaterialR.style.TextAppearance_Material3_TitleMedium)
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurface))
-                }
-                titleRow.addView(unitTitle)
-
-                val arrowView = TextView(this@MainActivity).apply {
-                    text = "›"
-                    textSize = 24f
-                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-                    setPadding(12, 0, 0, 0)
-                }
-                titleRow.addView(arrowView)
-
-                unitLayout.addView(titleRow)
+                })
 
                 val countText = when (resList.size) {
                     0 -> getString(R.string.no_notes_for_unit)
@@ -967,13 +1080,37 @@ class MainActivity : AppCompatActivity() {
                     else -> getString(R.string.study_materials_count, resList.size)
                 }
 
-                val countView = TextView(this@MainActivity).apply {
-                    text = countText
-                    setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
-                    setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
-                    setPadding(0, 6, 0, 0)
-                }
-                unitLayout.addView(countView)
+                body.addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(3) }
+                    addView(ImageView(this@MainActivity).apply {
+                        setImageResource(R.drawable.ic_file_lines)
+                        setColorFilter(
+                            MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)
+                        )
+                        layoutParams = LinearLayout.LayoutParams(dp(13), dp(13))
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = countText
+                        setTextAppearance(MaterialR.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+                        setPadding(dp(5), 0, 0, 0)
+                    })
+                })
+
+                unitLayout.addView(body)
+
+                unitLayout.addView(ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_chevron_right)
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                        .apply { marginStart = dp(8) }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
 
                 unitCard.addView(unitLayout)
                 container.addView(unitCard)
@@ -985,6 +1122,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMyUnits(forceReload: Boolean = false) {
         val container = if (::myUnitsContainer.isInitialized) myUnitsContainer else (findViewById<ViewGroup>(R.id.myUnitsContainer) ?: return)
+        showFreshness()
         val selectedCourseName = Settings.getSelectedCourse(this)
 
         if (selectedCourseName.isNullOrEmpty()) {
